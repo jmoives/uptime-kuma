@@ -27,6 +27,12 @@
                         data-testid="group-name"
                         @click="!editMode && toggleGroup(group.element)"
                     />
+                    <!-- [fork:degraded] aggregated status badge for the whole group -->
+                    <Status
+                        v-if="!editMode && groupStatus(group.element) !== null"
+                        class="ms-2 group-status"
+                        :status="groupStatus(group.element)"
+                    />
                 </h2>
 
                 <transition name="slide-fade-up">
@@ -116,7 +122,8 @@
                                             </div>
                                         </div>
                                         <div :key="$root.userHeartbeatBar" class="col-3 col-xl-6">
-                                            <HeartbeatBar size="mid" :monitor-id="monitor.element.id" />
+                                            <!-- [fork:degraded] pass critical so the bar can render degraded (orange) -->
+                                            <HeartbeatBar size="mid" :monitor-id="monitor.element.id" :critical="monitor.element.critical !== false" />
                                         </div>
                                     </div>
                                 </div>
@@ -137,6 +144,9 @@ import HeartbeatBar from "./HeartbeatBar.vue";
 import Uptime from "./Uptime.vue";
 import Tag from "./Tag.vue";
 import Status from "./Status.vue";
+// [fork:degraded]
+import { DOWN, UP, MAINTENANCE } from "../util.ts";
+import { DEGRADED, effectiveStatus, aggregateStatuses } from "../lib/degraded-status.js";
 
 export default {
     components: {
@@ -292,7 +302,43 @@ export default {
         statusOfLastHeartbeat(monitorId) {
             let heartbeats = this.$root.heartbeatList[monitorId] ?? [];
             let lastHeartbeat = heartbeats[heartbeats.length - 1];
-            return lastHeartbeat?.status;
+            // [fork:degraded] map a non-critical down monitor to the degraded status
+            const critical = this.$root.publicMonitorList?.[monitorId]?.critical;
+            return effectiveStatus(lastHeartbeat?.status, critical);
+        },
+
+        /**
+         * [fork:degraded] Aggregate status of a whole group.
+         * Rules: down dominates degraded; a group with a degraded monitor (and
+         * no hard-down) is itself degraded.
+         * @param {object} group Group element ({ monitorList })
+         * @returns {number|null} Effective status (UP/DOWN/DEGRADED) or null
+         */
+        groupStatus(group) {
+            const statuses = [];
+            for (const monitor of group.monitorList ?? []) {
+                const beats = this.$root.heartbeatList[monitor.id] ?? [];
+                const last = beats[beats.length - 1];
+                if (last?.status === undefined || last?.status === null) {
+                    continue;
+                }
+                if (last.status === MAINTENANCE) {
+                    return MAINTENANCE;
+                }
+                statuses.push(effectiveStatus(last.status, monitor.critical));
+            }
+
+            if (statuses.length === 0) {
+                return null;
+            }
+
+            const agg = aggregateStatuses(statuses, {
+                allDown: DOWN,
+                allUp: UP,
+                partialDown: DOWN,
+                degraded: DEGRADED,
+            });
+            return agg;
         },
 
         /**

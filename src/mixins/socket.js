@@ -6,6 +6,8 @@ import dayjs from "dayjs";
 import mitt from "mitt";
 
 import { DOWN, MAINTENANCE, PENDING, UP } from "../util.ts";
+// [fork:degraded]
+import { isNonCritical } from "../lib/degraded-status.js";
 import {
     getDevContainerServerHostname,
     isDevContainer,
@@ -771,10 +773,18 @@ export default {
                         color: "primary",
                     };
                 } else if (lastHeartBeat.status === DOWN) {
-                    result[monitorID] = {
-                        text: this.$t("Down"),
-                        color: "danger",
-                    };
+                    // [fork:degraded] a non-critical monitor that is down is shown as degraded (orange)
+                    if (isNonCritical(this.monitorList[monitorID]?.critical)) {
+                        result[monitorID] = {
+                            text: this.$t("Degraded"),
+                            color: "degraded",
+                        };
+                    } else {
+                        result[monitorID] = {
+                            text: this.$t("Down"),
+                            color: "danger",
+                        };
+                    }
                 } else if (lastHeartBeat.status === PENDING) {
                     result[monitorID] = {
                         text: this.$t("Pending"),
@@ -802,6 +812,8 @@ export default {
                 pending: 0,
                 unknown: 0,
                 pause: 0,
+                // [fork:degraded]
+                degraded: 0,
             };
 
             for (let monitorID in this.$root.monitorList) {
@@ -815,7 +827,12 @@ export default {
                     if (beat.status === UP) {
                         result.up++;
                     } else if (beat.status === DOWN) {
-                        result.down++;
+                        // [fork:degraded] non-critical down counts as degraded, not down
+                        if (isNonCritical(monitor?.critical)) {
+                            result.degraded++;
+                        } else {
+                            result.down++;
+                        }
                     } else if (beat.status === PENDING) {
                         result.pending++;
                     } else if (beat.status === MAINTENANCE) {

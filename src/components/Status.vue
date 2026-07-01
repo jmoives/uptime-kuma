@@ -3,6 +3,9 @@
 </template>
 
 <script>
+// [fork:degraded]
+import { DEGRADED } from "../lib/degraded-status.js";
+
 export default {
     props: {
         /** Current status of monitor */
@@ -30,6 +33,11 @@ export default {
                 return "maintenance";
             }
 
+            // [fork:degraded] non-critical down => orange "degraded" badge
+            if (this.status === DEGRADED) {
+                return "degraded";
+            }
+
             return "secondary";
         },
 
@@ -48,6 +56,11 @@ export default {
 
             if (this.status === 3) {
                 return this.$t("statusMaintenance");
+            }
+
+            // [fork:degraded]
+            if (this.status === DEGRADED) {
+                return this.$t("Degraded");
             }
 
             return this.$t("Unknown");

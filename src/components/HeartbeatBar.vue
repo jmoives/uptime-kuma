@@ -41,6 +41,8 @@
 <script>
 import dayjs from "dayjs";
 import { DOWN, UP, PENDING, MAINTENANCE } from "../util.ts";
+// [fork:degraded]
+import { DEGRADED, effectiveStatus } from "../lib/degraded-status.js";
 import Tooltip from "./Tooltip.vue";
 
 export default {
@@ -68,6 +70,14 @@ export default {
             type: Number,
             default: 0,
         },
+        /**
+         * [fork:degraded] Whether the monitor is critical. When null we fall
+         * back to $root.monitorList (dashboard). Status pages pass it directly.
+         */
+        critical: {
+            type: Boolean,
+            default: null,
+        },
     },
     data() {
         return {
@@ -89,6 +99,20 @@ export default {
         };
     },
     computed: {
+        /**
+         * [fork:degraded] Resolve the monitor's critical flag: use the prop when
+         * provided (status pages), otherwise fall back to the dashboard store.
+         * @returns {boolean} Whether the monitor is critical
+         */
+        resolvedCritical() {
+            if (this.critical !== null) {
+                return this.critical;
+            }
+            const monitor = this.$root.monitorList?.[this.monitorId];
+            // Default to critical (upstream behaviour) when unknown.
+            return monitor?.critical !== false;
+        },
+
         /**
          * Normalized heartbeatBarDays as a number
          * @returns {number} Number of days for heartbeat bar
@@ -423,10 +447,14 @@ export default {
 
             const status = Number(beat.status);
 
+            // [fork:degraded] remap a non-critical down beat to degraded
+            const effective = effectiveStatus(status, this.resolvedCritical);
+
             return {
-                down: status === DOWN,
-                pending: status === PENDING,
-                maintenance: status === MAINTENANCE,
+                down: effective === DOWN,
+                pending: effective === PENDING,
+                maintenance: effective === MAINTENANCE,
+                degraded: effective === DEGRADED,
             };
         },
 
@@ -565,6 +593,8 @@ export default {
                 pending: rootStyles.getPropertyValue("--bs-warning") || "#ffc107",
                 maintenance: rootStyles.getPropertyValue("--maintenance") || "#1d4ed8",
                 up: rootStyles.getPropertyValue("--bs-primary") || "#5cdd8b",
+                // [fork:degraded]
+                degraded: rootStyles.getPropertyValue("--degraded") || "#f27a1a",
             };
 
             // Draw each beat
@@ -644,11 +674,16 @@ export default {
 
             const status = Number(beat.status);
 
-            if (status === DOWN) {
+            // [fork:degraded] remap a non-critical down beat to degraded (orange)
+            const effective = effectiveStatus(status, this.resolvedCritical);
+
+            if (effective === DOWN) {
                 return colors.down;
-            } else if (status === PENDING) {
+            } else if (effective === DEGRADED) {
+                return colors.degraded;
+            } else if (effective === PENDING) {
                 return colors.pending;
-            } else if (status === MAINTENANCE) {
+            } else if (effective === MAINTENANCE) {
                 return colors.maintenance;
             } else {
                 return colors.up;

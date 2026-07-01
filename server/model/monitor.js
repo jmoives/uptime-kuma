@@ -87,6 +87,8 @@ class Monitor extends BeanModel {
             name: this.name,
             sendUrl: this.sendUrl,
             type: this.type,
+            // [fork:degraded] exposed so status pages can derive the degraded state
+            critical: this.isCritical(),
         };
 
         if (this.sendUrl) {
@@ -212,6 +214,10 @@ class Monitor extends BeanModel {
             saveResponse: this.getSaveResponse(),
             saveErrorResponse: this.getSaveErrorResponse(),
             responseMaxLength: this.response_max_length ?? RESPONSE_BODY_LENGTH_DEFAULT,
+
+            // [fork:degraded] whether a failure of this monitor is critical (DOWN/red)
+            // or should be shown as degraded (orange). Defaults to true.
+            critical: this.isCritical(),
         };
 
         if (includeSensitiveData) {
@@ -304,6 +310,22 @@ class Monitor extends BeanModel {
      */
     isPingNumeric() {
         return Boolean(this.ping_numeric);
+    }
+
+    /**
+     * [fork:degraded] Is this monitor critical? A critical monitor behaves like
+     * upstream (failure => DOWN/red). A non-critical monitor is shown as
+     * DEGRADED (orange) when it fails. Defaults to true when the column is
+     * missing/null so existing monitors keep the upstream behaviour.
+     * @returns {boolean} Whether the monitor is critical
+     */
+    isCritical() {
+        // Undefined/null => critical (upstream behaviour). Only an explicit
+        // falsy stored value makes it non-critical.
+        if (this.critical === undefined || this.critical === null) {
+            return true;
+        }
+        return Boolean(this.critical);
     }
 
     /**

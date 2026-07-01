@@ -39,6 +39,24 @@ textarea.form-control {
     background-color: $maintenance !important;
 }
 
+/* [fork:degraded] styling for the non-critical "degraded" state */
+:root {
+    --degraded: #{$degraded};
+}
+
+.bg-degraded {
+    color: white !important;
+    background-color: $degraded !important;
+}
+
+.text-degraded {
+    color: $degraded !important;
+}
+
+.bg-degraded a {
+    color: inherit;
+}
+
 .bg-dark {
     color: white;
 }

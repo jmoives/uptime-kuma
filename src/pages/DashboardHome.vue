@@ -19,6 +19,13 @@
                             {{ $root.stats.down }}
                         </span>
                     </div>
+                    <!-- [fork:degraded] -->
+                    <div class="col">
+                        <h3>{{ $t("Degraded") }}</h3>
+                        <span class="num" :class="$root.stats.degraded > 0 ? 'text-degraded' : 'text-secondary'">
+                            {{ $root.stats.degraded }}
+                        </span>
+                    </div>
                     <div class="col">
                         <h3>{{ $t("Maintenance") }}</h3>
                         <span class="num" :class="$root.stats.maintenance > 0 ? 'text-maintenance' : 'text-secondary'">

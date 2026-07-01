@@ -1717,6 +1717,22 @@
                                 </div>
                             </div>
 
+                            <!-- [fork:degraded] Critical monitor toggle -->
+                            <div class="my-3 form-check">
+                                <input
+                                    id="critical-monitor"
+                                    v-model="monitor.critical"
+                                    class="form-check-input"
+                                    type="checkbox"
+                                />
+                                <label class="form-check-label" for="critical-monitor">
+                                    {{ $t("Critical Monitor") }}
+                                </label>
+                                <div class="form-text">
+                                    {{ $t("criticalMonitorDescription") }}
+                                </div>
+                            </div>
+
                             <div v-if="monitor.type === 'gamedig'" class="my-3 form-check">
                                 <input
                                     id="gamedig-guess-port"
@@ -3156,6 +3172,8 @@ const monitorDefaults = {
     notificationIDList: {},
     ignoreTls: false,
     upsideDown: false,
+    // [fork:degraded] monitors are critical by default (upstream behaviour)
+    critical: true,
     expiryNotification: false,
     domainExpiryNotification: true,
     maxredirects: 10,

@@ -394,6 +394,12 @@
                         {{ $t("Partially Degraded Service") }}
                     </div>
 
+                    <!-- [fork:degraded] non-critical monitor(s) down, nothing hard-down -->
+                    <div v-else-if="degraded">
+                        <font-awesome-icon icon="exclamation-triangle" class="degraded" />
+                        {{ $t("Some Systems Degraded") }}
+                    </div>
+
                     <div v-else-if="allDown">
                         <font-awesome-icon icon="times-circle" class="danger" />
                         {{ $t("Degraded Service") }}
@@ -629,9 +635,10 @@ import {
     STATUS_PAGE_ALL_UP,
     STATUS_PAGE_MAINTENANCE,
     STATUS_PAGE_PARTIAL_DOWN,
-    UP,
     MAINTENANCE,
 } from "../util.ts";
+// [fork:degraded]
+import { STATUS_PAGE_DEGRADED, effectiveStatus, aggregateStatuses } from "../lib/degraded-status.js";
 import Tag from "../components/Tag.vue";
 import VueMultiselect from "vue-multiselect";
 
@@ -796,26 +803,30 @@ export default {
                 return -1;
             }
 
-            let status = STATUS_PAGE_ALL_UP;
-            let hasUp = false;
+            // [fork:degraded] Maintenance still short-circuits everything.
+            // Otherwise we compute an effective status per monitor (a non-critical
+            // monitor that is down becomes "degraded") and aggregate them so that:
+            //   - any hard down => partial/all down (down dominates)
+            //   - no hard down but at least one degraded => degraded (orange)
+            const effectiveList = [];
 
             for (let id in this.$root.publicLastHeartbeatList) {
                 let beat = this.$root.publicLastHeartbeatList[id];
 
                 if (beat.status === MAINTENANCE) {
                     return STATUS_PAGE_MAINTENANCE;
-                } else if (beat.status === UP) {
-                    hasUp = true;
-                } else {
-                    status = STATUS_PAGE_PARTIAL_DOWN;
                 }
+
+                const critical = this.$root.publicMonitorList[id]?.critical;
+                effectiveList.push(effectiveStatus(beat.status, critical));
             }
 
-            if (!hasUp) {
-                status = STATUS_PAGE_ALL_DOWN;
-            }
-
-            return status;
+            return aggregateStatuses(effectiveList, {
+                allDown: STATUS_PAGE_ALL_DOWN,
+                allUp: STATUS_PAGE_ALL_UP,
+                partialDown: STATUS_PAGE_PARTIAL_DOWN,
+                degraded: STATUS_PAGE_DEGRADED,
+            });
         },
 
         allUp() {
@@ -824,6 +835,12 @@ export default {
 
         partialDown() {
             return this.overallStatus === STATUS_PAGE_PARTIAL_DOWN;
+        },
+
+        // [fork:degraded] whole page/service is degraded (non-critical monitor
+        // down, but nothing hard-down)
+        degraded() {
+            return this.overallStatus === STATUS_PAGE_DEGRADED;
         },
 
         allDown() {
@@ -1510,6 +1527,11 @@ export default {
 
     .danger {
         color: $danger;
+    }
+
+    /* [fork:degraded] */
+    .degraded {
+        color: $degraded;
     }
 }
 

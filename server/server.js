@@ -889,6 +889,8 @@ let needSetup = false;
                 bean.expiryNotification = monitor.expiryNotification;
                 bean.domainExpiryNotification = monitor.domainExpiryNotification;
                 bean.upsideDown = monitor.upsideDown;
+                // [fork:degraded] persist the critical flag (default true)
+                bean.critical = (monitor.critical === undefined) ? true : Boolean(monitor.critical);
                 bean.packetSize = monitor.packetSize;
                 bean.maxredirects = monitor.maxredirects;
                 bean.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);

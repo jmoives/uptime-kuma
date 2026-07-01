@@ -133,6 +133,8 @@ import Confirm from "../components/Confirm.vue";
 import MonitorListItem from "../components/MonitorListItem.vue";
 import MonitorListFilter from "./MonitorListFilter.vue";
 import { getMonitorRelativeURL } from "../util.ts";
+// [fork:degraded]
+import { effectiveStatus } from "../lib/degraded-status.js";
 
 export default {
     components: {
@@ -554,7 +556,9 @@ export default {
                 if (monitor.id in this.$root.lastHeartbeatList && this.$root.lastHeartbeatList[monitor.id]) {
                     monitor.status = this.$root.lastHeartbeatList[monitor.id].status;
                 }
-                statusMatch = this.filterState.status.includes(monitor.status);
+                // [fork:degraded] match on the effective status so DEGRADED filters correctly
+                // and DOWN no longer matches non-critical (degraded) monitors
+                statusMatch = this.filterState.status.includes(effectiveStatus(monitor.status, monitor.critical));
             }
 
             // filter by active
