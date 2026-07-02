@@ -980,6 +980,9 @@ class Monitor extends BeanModel {
 
             // Mark as important if status changed, ignore pending pings,
             // Don't notify if disrupted changes to up
+            // [fork:notif-delay] remember the current status so a deferred timer
+            // can check whether the monitor is still down when it fires
+            this.lastBeatStatus = bean.status;
             if (isImportant) {
                 bean.important = true;
 
@@ -1012,7 +1015,8 @@ class Monitor extends BeanModel {
                             "monitor",
                             `[${this.name}] sendNotification again: Down Count: ${bean.downCount} | Resend Interval: ${this.resendInterval}`
                         );
-                        await Monitor.sendNotification(isFirstBeat, this, bean);
+                        // [fork:notif-delay] resend is always immediate (skip the per-notification delay)
+                        await Monitor.sendNotification(isFirstBeat, this, bean, true);
 
                         // Reset down count
                         bean.downCount = 0;
@@ -1228,6 +1232,13 @@ class Monitor extends BeanModel {
      */
     async stop() {
         clearTimeout(this.heartbeatInterval);
+        // [fork:notif-delay] cancel any pending delayed notifications
+        if (this.pendingNotifications) {
+            for (const timer of this.pendingNotifications.values()) {
+                clearTimeout(timer);
+            }
+            this.pendingNotifications.clear();
+        }
         this.isStop = true;
 
         this.prometheus?.remove();
@@ -1461,13 +1472,34 @@ class Monitor extends BeanModel {
     }
 
     /**
+     * [fork:notif-delay] Send a single notification (the original per-notification
+     * send body, extracted so both the instant and delayed paths reuse it).
+     * @param {object} notification The notification bean (for its name in logs)
+     * @param {object} config Parsed notification config
+     * @param {string} msg The message text
+     * @param {object} monitorJSON The monitor JSON payload
+     * @param {object} heartbeatJSON The heartbeat JSON payload
+     * @returns {Promise<void>}
+     */
+    static async sendSingleNotification(notification, config, msg, monitorJSON, heartbeatJSON) {
+        try {
+            await Notification.send(config, msg, monitorJSON, heartbeatJSON);
+        } catch (e) {
+            log.error("monitor", "Cannot send notification to " + notification.name);
+            log.error("monitor", e);
+        }
+    }
+
+    /**
      * Send a notification about a monitor
      * @param {boolean} isFirstBeat Is this beat the first of this monitor?
      * @param {Monitor} monitor The monitor to send a notification about
      * @param {import("./heartbeat")} bean Status information about monitor
+     * @param {boolean} skipDelay [fork:notif-delay] When true, send immediately
+     *        and ignore the per-notification delay (used for the "resend" re-alert)
      * @returns {Promise<void>}
      */
-    static async sendNotification(isFirstBeat, monitor, bean) {
+    static async sendNotification(isFirstBeat, monitor, bean, skipDelay = false) {
         if (!isFirstBeat || bean.status === DOWN) {
             const notificationList = await Monitor.getNotificationList(monitor);
 
@@ -1520,17 +1552,58 @@ class Monitor extends BeanModel {
                 }
             }
 
+            // [fork:notif-delay] Per-notification delay. The delay is stored in
+            // each notification's own config (config.notificationDelay, seconds),
+            // so the same monitor can have one instant notification and another
+            // delayed one. A down notification is deferred and only sent if the
+            // monitor is STILL down when the delay elapses; if it recovers first
+            // the pending down (and its matching up) are suppressed.
+            const monitorJSON = monitor.toJSON(preloadData, false);
+
+            if (!monitor.pendingNotifications) {
+                monitor.pendingNotifications = new Map();
+            }
+
             for (let notification of notificationList) {
+                let config;
                 try {
-                    await Notification.send(
-                        JSON.parse(notification.config),
-                        msg,
-                        monitor.toJSON(preloadData, false),
-                        heartbeatJSON
-                    );
+                    config = JSON.parse(notification.config);
                 } catch (e) {
-                    log.error("monitor", "Cannot send notification to " + notification.name);
-                    log.error("monitor", e);
+                    config = {};
+                }
+                const delaySec = Math.max(0, parseInt(config.notificationDelay, 10) || 0);
+                const key = notification.id;
+
+                if (skipDelay) {
+                    // [fork:notif-delay] "resend" re-alert: always immediate. Also
+                    // clear any pending delayed send for this notification so it
+                    // doesn't fire again as a duplicate.
+                    if (monitor.pendingNotifications.has(key)) {
+                        clearTimeout(monitor.pendingNotifications.get(key));
+                        monitor.pendingNotifications.delete(key);
+                    }
+                    await Monitor.sendSingleNotification(notification, config, msg, monitorJSON, heartbeatJSON);
+                } else if (bean.status === DOWN && delaySec > 0) {
+                    // Defer this notification (once per down episode).
+                    if (!monitor.pendingNotifications.has(key)) {
+                        log.debug("monitor", `[${monitor.name}] delaying notification '${notification.name}' by ${delaySec}s`);
+                        const timer = setTimeout(async () => {
+                            monitor.pendingNotifications.delete(key);
+                            if (monitor.lastBeatStatus === DOWN) {
+                                log.debug("monitor", `[${monitor.name}] still down after ${delaySec}s; sending '${notification.name}'`);
+                                await Monitor.sendSingleNotification(notification, config, msg, monitorJSON, heartbeatJSON);
+                            }
+                        }, delaySec * 1000);
+                        monitor.pendingNotifications.set(key, timer);
+                    }
+                } else if (bean.status !== DOWN && monitor.pendingNotifications.has(key)) {
+                    // Recovered before the delayed down was sent -> suppress it (and this up).
+                    clearTimeout(monitor.pendingNotifications.get(key));
+                    monitor.pendingNotifications.delete(key);
+                    log.debug("monitor", `[${monitor.name}] '${notification.name}' recovered before its delay; notification suppressed`);
+                } else {
+                    // Instant down, or up with no pending down -> send now.
+                    await Monitor.sendSingleNotification(notification, config, msg, monitorJSON, heartbeatJSON);
                 }
             }
         }

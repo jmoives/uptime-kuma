@@ -111,6 +111,28 @@
                         <!-- form body -->
                         <component :is="currentForm" />
 
+                        <!-- [fork:notif-delay] delay before this notification fires on a down event -->
+                        <div class="mb-3">
+                            <label for="notification-delay" class="form-label">
+                                {{ $t("Notification Delay (seconds)") }}
+                                <span v-if="notification.notificationDelay > 0">
+                                    ({{ $t("notificationDelayActive", [notification.notificationDelay]) }})
+                                </span>
+                                <span v-else>({{ $t("notificationDelayInstant") }})</span>
+                            </label>
+                            <input
+                                id="notification-delay"
+                                v-model="notification.notificationDelay"
+                                type="number"
+                                class="form-control"
+                                min="0"
+                                step="1"
+                            />
+                            <div class="form-text">
+                                {{ $t("notificationDelayDescription") }}
+                            </div>
+                        </div>
+
                         <div class="mb-3 mt-4">
                             <hr class="dropdown-divider mb-4" />
 
@@ -426,6 +448,11 @@ export default {
                         // applyExisting is one time only, but it got saved to database previously. Workaround fix, set it to false here to deal with the problem.
                         this.notification.applyExisting = false;
 
+                        // [fork:notif-delay] default for notifications created before this feature
+                        if (this.notification.notificationDelay === undefined) {
+                            this.notification.notificationDelay = 0;
+                        }
+
                         break;
                     }
                 }
@@ -435,6 +462,8 @@ export default {
                     name: "",
                     type: "telegram",
                     isDefault: false,
+                    // [fork:notif-delay] seconds to wait before sending a down notification (0 = instant)
+                    notificationDelay: 0,
                 };
             }
 
